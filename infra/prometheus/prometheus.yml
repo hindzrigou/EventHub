@@ -1,0 +1,71 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "api-gateway"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api-gateway:8080"]
+        labels:
+          service: "api-gateway"
+
+  - job_name: "catalog-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["catalog-service:8000"]
+        labels:
+          service: "catalog-service"
+
+  - job_name: "booking-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["booking-service:8000"]
+        labels:
+          service: "booking-service"
+
+  - job_name: "payment-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["payment-service:8000"]
+        labels:
+          service: "payment-service"
+
+  - job_name: "ticketing-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ticketing-service:8000"]
+        labels:
+          service: "ticketing-service"
+
+  - job_name: "analytics-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["analytics-service:8000"]
+        labels:
+          service: "analytics-service"
+
+  - job_name: "faas-ticket-qr-generator"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ticket-qr-generator:8000"]
+        labels:
+          service: "ticket-qr-generator"
+
+  - job_name: "faas-notification-dispatcher"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["notification-dispatcher:8000"]
+        labels:
+          service: "notification-dispatcher"
+
+  - job_name: "rabbitmq"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+        labels:
+          service: "rabbitmq"

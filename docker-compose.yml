@@ -1,0 +1,512 @@
+services:
+  # ===========================================================================
+  # 5 Isolated PostgreSQL Databases (Database-per-Service)
+  # ===========================================================================
+  postgres-catalog:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: catalog_db
+      POSTGRES_USER: ${POSTGRES_USER:-eventhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventhub_secret}
+    volumes:
+      - pg_catalog_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eventhub} -d catalog_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  postgres-booking:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: ${POSTGRES_USER:-eventhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventhub_secret}
+    volumes:
+      - pg_booking_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eventhub} -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  postgres-payment:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payment_db
+      POSTGRES_USER: ${POSTGRES_USER:-eventhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventhub_secret}
+    volumes:
+      - pg_payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eventhub} -d payment_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  postgres-ticketing:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ticketing_db
+      POSTGRES_USER: ${POSTGRES_USER:-eventhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventhub_secret}
+    volumes:
+      - pg_ticketing_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eventhub} -d ticketing_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  postgres-analytics:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: analytics_db
+      POSTGRES_USER: ${POSTGRES_USER:-eventhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventhub_secret}
+    volumes:
+      - pg_analytics_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eventhub} -d analytics_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  # ===========================================================================
+  # Async Broker: RabbitMQ (with Prometheus plugin + pre-loaded topology/DLQs)
+  # ===========================================================================
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - internal
+
+  # ===========================================================================
+  # Local BaaS 1: Keycloak (realm: eventhub, client: eventhub-web, PKCE)
+  # ===========================================================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_HTTPS: "false"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./infra/keycloak/eventhub-realm.json:/opt/keycloak/data/import/eventhub-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000; echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; grep -q 'UP' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    networks:
+      - internal
+      - public
+
+  # ===========================================================================
+  # Local BaaS 2: MinIO (S3-compatible object storage) + auto-init bucket
+  # ===========================================================================
+  minio:
+    image: pgsty/silo:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eventhub_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-eventhub_minio_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - internal
+      - public
+
+  minio-init:
+    image: pgsty/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-eventhub_minio} ${MINIO_ROOT_PASSWORD:-eventhub_minio_secret};
+      mc mb --ignore-existing local/${MINIO_BUCKET:-eventhub};
+      mc anonymous set download local/${MINIO_BUCKET:-eventhub}/events;
+      exit 0;
+      "
+    networks:
+      - internal
+
+  # ===========================================================================
+  # Local BaaS 3: Mailpit (SMTP sink + Web UI)
+  # ===========================================================================
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8025/ || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+      - public
+
+  # ===========================================================================
+  # Observability: Jaeger (OTLP), Prometheus, Grafana
+  # ===========================================================================
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+    networks:
+      - internal
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    networks:
+      - internal
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./infra/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infra/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - jaeger
+    networks:
+      - internal
+
+  # ===========================================================================
+  # Backend Microservices (5) — Internal network only
+  # ===========================================================================
+  catalog-service:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    environment:
+      SERVICE_NAME: catalog-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-eventhub}:${POSTGRES_PASSWORD:-eventhub_secret}@postgres-catalog:5432/catalog_db
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-eventhub_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-eventhub_minio_secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-eventhub}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      postgres-catalog:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment/Dockerfile
+    environment:
+      SERVICE_NAME: payment-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-eventhub}:${POSTGRES_PASSWORD:-eventhub_secret}@postgres-payment:5432/payment_db
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      postgres-payment:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+
+  booking-service:
+    build:
+      context: .
+      dockerfile: services/booking/Dockerfile
+    environment:
+      SERVICE_NAME: booking-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-eventhub}:${POSTGRES_PASSWORD:-eventhub_secret}@postgres-booking:5432/booking_db
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      CATALOG_SERVICE_URL: http://catalog-service:8000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+      ORDER_TTL_MINUTES: "10"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      postgres-booking:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+
+  ticketing-service:
+    build:
+      context: .
+      dockerfile: services/ticketing/Dockerfile
+    environment:
+      SERVICE_NAME: ticketing-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-eventhub}:${POSTGRES_PASSWORD:-eventhub_secret}@postgres-ticketing:5432/ticketing_db
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-eventhub_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-eventhub_minio_secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-eventhub}
+      TICKET_SIGNING_SECRET: eventhub-ticket-hmac-secret-2026
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      postgres-ticketing:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+
+  analytics-service:
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    environment:
+      SERVICE_NAME: analytics-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-eventhub}:${POSTGRES_PASSWORD:-eventhub_secret}@postgres-analytics:5432/analytics_db
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      PROMETHEUS_URL: http://prometheus:9090
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      postgres-analytics:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+
+  # ===========================================================================
+  # Event-Driven FaaS Functions (2)
+  # ===========================================================================
+  ticket-qr-generator:
+    build:
+      context: .
+      dockerfile: faas/ticket-qr-generator/Dockerfile
+    environment:
+      SERVICE_NAME: ticket-qr-generator
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-eventhub_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-eventhub_minio_secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-eventhub}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  notification-dispatcher:
+    build:
+      context: .
+      dockerfile: faas/notification-dispatcher/Dockerfile
+    environment:
+      SERVICE_NAME: notification-dispatcher
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://eventhub:eventhub_rabbit@rabbitmq:5672/%2F}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-noreply@eventhub.ma}
+      FRONTEND_URL: http://localhost:3100
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  # ===========================================================================
+  # API Gateway (ONLY externally exposed backend entry point)
+  # ===========================================================================
+  api-gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      SERVICE_NAME: api-gateway
+      KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8081}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-eventhub}
+      CATALOG_SERVICE_URL: http://catalog-service:8000
+      BOOKING_SERVICE_URL: http://booking-service:8000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+      TICKETING_SERVICE_URL: http://ticketing-service:8000
+      ANALYTICS_SERVICE_URL: http://analytics-service:8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3100,http://localhost:8080}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      booking-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      ticketing-service:
+        condition: service_healthy
+      analytics-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - internal
+      - public
+
+  # ===========================================================================
+  # Frontend SPA (React + TypeScript + Vite + Tailwind)
+  # ===========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://localhost:8081}
+        VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-eventhub}
+        VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-eventhub-web}
+        VITE_MINIO_PUBLIC_URL: ${VITE_MINIO_PUBLIC_URL:-http://localhost:9000}
+    ports:
+      - "3100:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - public
+
+networks:
+  internal:
+    driver: bridge
+  public:
+    driver: bridge
+
+volumes:
+  pg_catalog_data:
+  pg_booking_data:
+  pg_payment_data:
+  pg_ticketing_data:
+  pg_analytics_data:
+  rabbitmq_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:

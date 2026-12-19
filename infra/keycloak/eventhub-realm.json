@@ -1,0 +1,185 @@
+{
+  "realm": "eventhub",
+  "enabled": true,
+  "displayName": "EventHub",
+  "displayNameHtml": "<div style='color:#0B5F9E;font-weight:700;'>EventHub</div>",
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": false,
+  "sslRequired": "none",
+  "accessTokenLifespan": 1800,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 36000,
+  "defaultLocale": "fr",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "roles": {
+    "realm": [
+      {
+        "name": "attendee",
+        "description": "Participant / client achetant des billets"
+      },
+      {
+        "name": "organizer",
+        "description": "Organisateur creant et gerant des evenements"
+      },
+      {
+        "name": "admin",
+        "description": "Administrateur de la plateforme EventHub"
+      }
+    ]
+  },
+  "defaultRoles": ["attendee"],
+  "clients": [
+    {
+      "clientId": "eventhub-web",
+      "name": "EventHub Web SPA",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "rootUrl": "http://localhost:3100",
+      "baseUrl": "http://localhost:3100",
+      "redirectUris": [
+        "http://localhost:3100/*",
+        "http://localhost:3100",
+        "http://localhost:3000/*",
+        "http://localhost:3000",
+        "http://localhost:8080/*",
+        "http://localhost:8080"
+      ],
+      "webOrigins": [
+        "http://localhost:3100",
+        "http://localhost:3000",
+        "http://localhost:8080",
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3100/*##http://localhost:3000/*##http://localhost:8080/*"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "protocolMappers": [
+        {
+          "name": "realm-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "foo",
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "email-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "email",
+            "jsonType.label": "String",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "preferred-username-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "full-name-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "attendee",
+      "email": "attendee@eventhub.ma",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Salma",
+      "lastName": "Bennani",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Attendee123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["attendee"]
+    },
+    {
+      "username": "organizer",
+      "email": "organizer@eventhub.ma",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Yami",
+      "lastName": "Sughero",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Organizer123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["organizer", "attendee"]
+    },
+    {
+      "username": "admin",
+      "email": "admin@eventhub.ma",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Nadia",
+      "lastName": "Tazi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Admin123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["admin", "organizer", "attendee"]
+    }
+  ]
+}

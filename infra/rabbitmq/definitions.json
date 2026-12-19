@@ -1,0 +1,245 @@
+{
+  "rabbit_version": "3.13",
+  "users": [
+    {
+      "name": "eventhub",
+      "password": "eventhub_rabbit",
+      "tags": ["administrator"]
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "eventhub",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "eventhub.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "eventhub.dlx",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "booking.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "eventhub.dlx",
+        "x-dead-letter-routing-key": "dlq.booking.events"
+      }
+    },
+    {
+      "name": "booking.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "ticketing.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "eventhub.dlx",
+        "x-dead-letter-routing-key": "dlq.ticketing.events"
+      }
+    },
+    {
+      "name": "ticketing.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "analytics.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "eventhub.dlx",
+        "x-dead-letter-routing-key": "dlq.analytics.events"
+      }
+    },
+    {
+      "name": "analytics.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "faas.ticket_qr.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "eventhub.dlx",
+        "x-dead-letter-routing-key": "dlq.faas.ticket_qr.events"
+      }
+    },
+    {
+      "name": "faas.ticket_qr.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "faas.notifications.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "eventhub.dlx",
+        "x-dead-letter-routing-key": "dlq.faas.notifications.events"
+      }
+    },
+    {
+      "name": "faas.notifications.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "booking.events",
+      "destination_type": "queue",
+      "routing_key": "payment.*",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "ticketing.events",
+      "destination_type": "queue",
+      "routing_key": "order.confirmed",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "ticketing.events",
+      "destination_type": "queue",
+      "routing_key": "order.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "ticketing.events",
+      "destination_type": "queue",
+      "routing_key": "ticket.assets_ready",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "analytics.events",
+      "destination_type": "queue",
+      "routing_key": "#",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "faas.ticket_qr.events",
+      "destination_type": "queue",
+      "routing_key": "ticket.issued",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "faas.notifications.events",
+      "destination_type": "queue",
+      "routing_key": "order.*",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "faas.notifications.events",
+      "destination_type": "queue",
+      "routing_key": "payment.*",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.events",
+      "vhost": "/",
+      "destination": "faas.notifications.events",
+      "destination_type": "queue",
+      "routing_key": "ticket.issued",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.dlx",
+      "vhost": "/",
+      "destination": "booking.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.booking.events",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.dlx",
+      "vhost": "/",
+      "destination": "ticketing.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.ticketing.events",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.dlx",
+      "vhost": "/",
+      "destination": "analytics.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.analytics.events",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.dlx",
+      "vhost": "/",
+      "destination": "faas.ticket_qr.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.faas.ticket_qr.events",
+      "arguments": {}
+    },
+    {
+      "source": "eventhub.dlx",
+      "vhost": "/",
+      "destination": "faas.notifications.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.faas.notifications.events",
+      "arguments": {}
+    }
+  ]
+}
